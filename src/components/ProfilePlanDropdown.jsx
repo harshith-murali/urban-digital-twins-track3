@@ -12,6 +12,28 @@ export default function ProfilePlanDropdown({ theme }) {
   const { plan } = useSubscription();
   const router = useRouter();
   const meta = PLAN_META[plan];
+  const clerkEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
+  if (!clerkEnabled) {
+    return (
+      <button
+        onClick={() => router.push("/sign-in")}
+        title="Configure Clerk to enable account management"
+        style={{
+          padding: "7px 10px",
+          borderRadius: 10,
+          border: `0.5px solid ${theme.bdr}`,
+          background: theme.inputBg,
+          color: theme.sub,
+          fontSize: 11,
+          fontFamily: theme.fontBody,
+          cursor: "pointer",
+        }}
+      >
+        Account
+      </button>
+    );
+  }
 
   return (
     <UserButton>

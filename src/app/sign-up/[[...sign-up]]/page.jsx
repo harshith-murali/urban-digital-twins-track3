@@ -2,6 +2,8 @@
 import { SignUp } from '@clerk/nextjs'
 
 export default function Page() {
+  const clerkEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
   return (
     <div style={{
       minHeight: "100vh",
@@ -47,7 +49,25 @@ export default function Page() {
           </p>
         </div>
 
-        <SignUp />
+        {clerkEnabled ? (
+          <SignUp />
+        ) : (
+          <div style={{
+            padding: "18px 22px",
+            borderRadius: 12,
+            background: "rgba(255,255,255,0.08)",
+            border: "1px solid rgba(255,255,255,0.14)",
+            color: "#e8eaf0",
+            fontFamily: "DM Sans, sans-serif",
+            maxWidth: 360,
+            textAlign: "center",
+          }}>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Authentication is not configured</div>
+            <div style={{ fontSize: 13, color: "rgba(232,234,240,0.68)", lineHeight: 1.45 }}>
+              Add `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` to enable sign-up locally.
+            </div>
+          </div>
+        )}
       </div>
 
       <style>{`
