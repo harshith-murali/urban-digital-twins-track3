@@ -30,14 +30,17 @@ export default function ModePage({
   const { card, bdr, inputBg, sub, txt, fontBody, fontMono, dark } = theme;
 
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    const frameId = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(frameId);
+  }, []);
 
   const PAGE_STATS = {
     traffic: [
       { label: "Total Vehicles", value: (2800 + Math.round(avgLoad * 3)).toLocaleString(), badge: "Live", badgeType: "green" },
       { label: "Avg Speed",      value: `${Math.max(15, 60 - Math.round(avgLoad * 0.4))} km/h`, badge: avgLoad > 70 ? "Below avg" : "Good", badgeType: avgLoad > 70 ? "amber" : "green" },
       { label: "Congestion",     value: `${avgLoad}%`, badge: criticalCount > 0 ? "Critical" : "Normal", badgeType: criticalCount > 0 ? "red" : "green" },
-      { label: "Active Routes",  value: activeEdges, badge: "Dijkstra's", badgeType: "neutral" },
+      { label: "Active Routes",  value: activeEdges, badge: "Dijkstra", badgeType: "neutral" },
     ],
     energy: [
       { label: "Avg Load",        value: `${avgStationLoad}%`, badge: "Peak", badgeType: "amber" },
@@ -175,7 +178,7 @@ export default function ModePage({
                   <div style={{ textAlign: "left" }}>
                     <div style={{ fontSize: 12, fontWeight: 600, color: "#e8eaf0" }}>Click a node to start routing</div>
                     <div style={{ fontSize: 11, color: "rgba(232,234,240,0.55)", marginTop: 2 }}>
-                      Select origin → destination to run Dijkstra's
+                      {"Select origin → destination to run Dijkstra's"}
                     </div>
                   </div>
                 </motion.div>

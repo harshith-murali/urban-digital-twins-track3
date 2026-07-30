@@ -1,111 +1,148 @@
 /**
- * GET  /api/incidents?mode=traffic    → list incidents (optionally filtered by mode)
- * POST /api/incidents                 → create incident
- *
- * MongoDB schema:
- * { _id, mode, zone, severity, timestamp, description, aiAdvice }
- *
- * Falls back to in-memory store if MONGODB_URI is not set (hackathon dev mode).
+ * GET    /api/incidents?mode=traffic&limit=50
+ * POST   /api/incidents
+ * DELETE /api/incidents
  */
 
-import { MongoClient, ObjectId } from "mongodb";
+import { getMongoDb, isMongoConfigured } from "@/lib/mongodb";
+import {
+  createMemoryRateLimiter,
+  normalizeMode,
+  parseLimit,
+  validateIncidentPayload,
+  VALID_MODES,
+} from "@/lib/incidents";
 
-const MONGODB_URI = process.env.MONGO_URI;
-const DB_NAME     = "urbantwins";
-const COLLECTION  = "incidents";
+const COLLECTION = "incidents";
 
-// In-memory fallback (dev / no-Atlas mode)
-const memoryStore = [];
+const memoryStore = globalThis.__urbanTwinsIncidentStore ?? [];
+globalThis.__urbanTwinsIncidentStore = memoryStore;
 
-async function getCollection() {
-  if (!MONGODB_URI) return null;
-  const client = new MongoClient(MONGODB_URI);
-  await client.connect();
-  return { collection: client.db(DB_NAME).collection(COLLECTION), client };
+const checkRateLimit = createMemoryRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 120,
+});
+
+function jsonError(error, status, details) {
+  return Response.json({ error, ...(details ? { details } : {}) }, { status });
 }
 
-// ─── GET ──────────────────────────────────────────────────────────────────────
+function getClientKey(request) {
+  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    || request.headers.get("x-real-ip")
+    || "local";
+}
+
+function enforceRateLimit(request) {
+  const result = checkRateLimit(getClientKey(request));
+  if (result.allowed) return null;
+  return Response.json(
+    { error: "Too many incident requests. Please retry shortly." },
+    {
+      status: 429,
+      headers: { "Retry-After": Math.ceil((result.resetAt - Date.now()) / 1000).toString() },
+    }
+  );
+}
+
+async function getIncidentCollection() {
+  if (!isMongoConfigured()) return null;
+  const db = await getMongoDb({ required: true });
+  return db.collection(COLLECTION);
+}
 
 export async function GET(request) {
+  const limited = enforceRateLimit(request);
+  if (limited) return limited;
+
   const { searchParams } = new URL(request.url);
-  const mode  = searchParams.get("mode");
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "50", 10), 100);
+  const mode = normalizeMode(searchParams.get("mode"));
+  const limit = parseLimit(searchParams.get("limit"));
 
-  const conn = await getCollection();
-
-  if (!conn) {
-    // Fallback: return from memory store
-    const filtered = mode
-      ? memoryStore.filter(i => i.mode === mode)
-      : memoryStore;
-    return Response.json({ incidents: filtered.slice(-limit).reverse(), source: "memory" });
+  if (mode && !VALID_MODES.includes(mode)) {
+    return jsonError(`Invalid mode: ${mode}`, 400);
   }
 
-  const { collection, client } = conn;
   try {
-    const query  = mode ? { mode } : {};
-    const docs   = await collection
-      .find(query)
+    const collection = await getIncidentCollection();
+
+    if (!collection) {
+      const filtered = mode ? memoryStore.filter((incident) => incident.mode === mode) : memoryStore;
+      return Response.json({ incidents: filtered.slice(-limit).reverse(), source: "memory" });
+    }
+
+    const docs = await collection
+      .find(mode ? { mode } : {})
       .sort({ timestamp: -1 })
       .limit(limit)
       .toArray();
 
     return Response.json({ incidents: docs, source: "mongodb" });
-  } finally {
-    await client.close();
+  } catch (error) {
+    console.error("[/api/incidents GET]", error);
+    return jsonError("Failed to load incidents", 500);
   }
 }
 
-// ─── POST ─────────────────────────────────────────────────────────────────────
-
 export async function POST(request) {
+  const limited = enforceRateLimit(request);
+  if (limited) return limited;
+
   let body;
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+    return jsonError("Invalid JSON", 400);
   }
 
-  const { mode, zone, severity, description, aiAdvice } = body;
-
-  const VALID_MODES      = ["traffic", "energy", "water", "disaster"];
-  const VALID_SEVERITIES = ["INFO", "WARNING", "CRITICAL"];
-
-  if (!VALID_MODES.includes(mode)) {
-    return Response.json({ error: `Invalid mode: ${mode}` }, { status: 400 });
-  }
-  if (!VALID_SEVERITIES.includes(severity)) {
-    return Response.json({ error: `Invalid severity: ${severity}` }, { status: 400 });
-  }
-  if (!zone || !description) {
-    return Response.json({ error: "zone and description are required" }, { status: 400 });
+  const validation = validateIncidentPayload(body);
+  if (!validation.valid) {
+    return jsonError("Invalid incident payload", 400, validation.errors);
   }
 
   const incident = {
-    mode,
-    zone,
-    severity,
-    description,
-    aiAdvice: aiAdvice ?? null,
+    ...validation.incident,
     timestamp: new Date().toISOString(),
   };
 
-  const conn = await getCollection();
-
-  if (!conn) {
-    // Fallback: persist to memory
-    const saved = { ...incident, _id: `mem_${Date.now()}` };
-    memoryStore.push(saved);
-    if (memoryStore.length > 200) memoryStore.shift(); // cap memory
-    return Response.json({ incident: saved, source: "memory" }, { status: 201 });
-  }
-
-  const { collection, client } = conn;
   try {
+    const collection = await getIncidentCollection();
+
+    if (!collection) {
+      const saved = { ...incident, _id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}` };
+      memoryStore.push(saved);
+      if (memoryStore.length > 200) memoryStore.splice(0, memoryStore.length - 200);
+      return Response.json({ incident: saved, source: "memory" }, { status: 201 });
+    }
+
     const result = await collection.insertOne(incident);
-    const saved  = { ...incident, _id: result.insertedId };
-    return Response.json({ incident: saved, source: "mongodb" }, { status: 201 });
-  } finally {
-    await client.close();
+    return Response.json(
+      { incident: { ...incident, _id: result.insertedId }, source: "mongodb" },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("[/api/incidents POST]", error);
+    return jsonError("Failed to create incident", 500);
+  }
+}
+
+export async function DELETE(request) {
+  const limited = enforceRateLimit(request);
+  if (limited) return limited;
+
+  try {
+    const collection = await getIncidentCollection();
+
+    if (!collection) {
+      const deletedCount = memoryStore.length;
+      memoryStore.splice(0, memoryStore.length);
+      return Response.json({ ok: true, deletedCount, source: "memory" });
+    }
+
+    const result = await collection.deleteMany({});
+    return Response.json({ ok: true, deletedCount: result.deletedCount, source: "mongodb" });
+  } catch (error) {
+    console.error("[/api/incidents DELETE]", error);
+    return jsonError("Failed to clear incidents", 500);
   }
 }

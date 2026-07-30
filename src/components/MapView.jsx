@@ -59,9 +59,14 @@ export default function MapView({
       .filter(Boolean)
       .map((n) => [n.lat, n.lng]);
     let active = true;
-    fetchRoadPath(waypoints).then((coords) => {
-      if (active) setRoadCoords(coords);
-    });
+    fetchRoadPath(waypoints)
+      .then((coords) => {
+        if (active) setRoadCoords(coords);
+      })
+      .catch((error) => {
+        console.error("[MapView] Failed to fetch road geometry:", error);
+        if (active) setRoadCoords(waypoints);
+      });
     return () => { active = false; };
   }, [path, nodes, mode]);
 

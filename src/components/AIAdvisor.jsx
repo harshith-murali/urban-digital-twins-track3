@@ -35,6 +35,10 @@ export default function AIAdvisor({
         body: JSON.stringify({ prompt }),
       });
 
+      if (!res.ok) {
+        throw new Error(`AI advice request failed with ${res.status}`);
+      }
+
       const data = await res.json();
 
       if (data.advice) {

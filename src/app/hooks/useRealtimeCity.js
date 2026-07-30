@@ -190,9 +190,11 @@ export function useAIAdvisor() {
 export function useIncidentLog() {
   const [incidents, setIncidents] = useState([]);
   const [loading,   setLoading]   = useState(false);
+  const [error,     setError]     = useState(null);
 
   const fetchIncidents = useCallback(async (mode) => {
     setLoading(true);
+    setError(null);
     try {
       const url = mode ? `/api/incidents?mode=${mode}` : "/api/incidents";
       const res = await fetch(url);
@@ -200,6 +202,7 @@ export function useIncidentLog() {
       const data = await res.json();
       setIncidents(data.incidents ?? []);
     } catch (err) {
+      setError(err.message);
       console.error("[useIncidentLog] fetch:", err);
     } finally {
       setLoading(false);
@@ -207,6 +210,7 @@ export function useIncidentLog() {
   }, []);
 
   const logIncident = useCallback(async (incident) => {
+    setError(null);
     try {
       const res = await fetch("/api/incidents", {
         method: "POST",
@@ -218,10 +222,28 @@ export function useIncidentLog() {
       setIncidents(prev => [saved, ...prev]);
       return saved;
     } catch (err) {
+      setError(err.message);
       console.error("[useIncidentLog] log:", err);
       return null;
     }
   }, []);
 
-  return { incidents, loading, fetchIncidents, logIncident };
+  const clearIncidents = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/incidents", { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setIncidents([]);
+      return true;
+    } catch (err) {
+      setError(err.message);
+      console.error("[useIncidentLog] clear:", err);
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { incidents, loading, error, fetchIncidents, logIncident, clearIncidents };
 }

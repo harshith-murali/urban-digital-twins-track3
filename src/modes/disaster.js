@@ -41,7 +41,7 @@ export function dijkstra(cityGraph, startId, endId, blockedNodes = []) {
     if (blockedSet.has(e.to))   return;
     if (blockedSet.has(e.from)) return;
 
-    const w = e.weight ?? 1;
+    const w = e.weight ?? e.baseWeight ?? 1;
 
     // Bidirectional — add both directions
     adj[e.from]?.push({ to: e.to,   weight: w });
@@ -56,7 +56,7 @@ export function dijkstra(cityGraph, startId, endId, blockedNodes = []) {
       if (e.isBlocked) return;
       if (blockedSet.has(e.to)) return; // still can't enter a blocked node
 
-      const w = e.weight ?? 1;
+      const w = e.weight ?? e.baseWeight ?? 1;
 
       // Edge directly from flooded start → unblocked neighbour
       if (e.from === startId) {
@@ -129,20 +129,30 @@ export function dijkstra(cityGraph, startId, endId, blockedNodes = []) {
 }
 
 /**
- * Mutates the graph in-place to simulate a flood/disaster event.
+ * Returns a new graph with flooded nodes and their connected roads blocked.
  *
  * @param {Object}   cityGraph       - { nodes, edges }
  * @param {string[]} floodedNodeIds  - Node IDs to block
  * @param {Object[]} floodedEdges    - Edges to block: [{ from, to }, ...]
  */
 export function triggerFlood(cityGraph, floodedNodeIds = [], floodedEdges = []) {
-  floodedNodeIds.forEach((id) => {
-    const node = cityGraph.nodes.find((n) => n.id === id);
-    if (node) node.isBlocked = true;
-  });
+  const floodedNodeSet = new Set(floodedNodeIds);
+  const explicitEdgeSet = new Set(
+    floodedEdges.flatMap(({ from, to }) => [`${from}->${to}`, `${to}->${from}`])
+  );
 
-  floodedEdges.forEach(({ from, to }) => {
-    const edge = cityGraph.edges.find((e) => e.from === from && e.to === to);
-    if (edge) edge.isBlocked = true;
-  });
+  return {
+    nodes: cityGraph.nodes.map((node) => ({
+      ...node,
+      isBlocked: node.isBlocked || floodedNodeSet.has(node.id),
+    })),
+    edges: cityGraph.edges.map((edge) => {
+      const touchesFloodedNode = floodedNodeSet.has(edge.from) || floodedNodeSet.has(edge.to);
+      const explicitlyFlooded = explicitEdgeSet.has(`${edge.from}->${edge.to}`);
+      return {
+        ...edge,
+        isBlocked: edge.isBlocked || touchesFloodedNode || explicitlyFlooded,
+      };
+    }),
+  };
 }

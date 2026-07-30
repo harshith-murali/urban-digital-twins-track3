@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { cloneGraph } from "@/lib/graphUtils";
 import { triggerFlood } from "@/modes/disaster";
 import { cityGraph } from "@/data/cityGraph";
+import { cloneGraph } from "@/lib/graphUtils";
 
 /**
  * Manages Disaster-mode state: flood simulation and reset.
@@ -11,8 +11,9 @@ import { cityGraph } from "@/data/cityGraph";
  * @param {Function} clearPath        - clears current routing path
  * @param {Function} addAlert         - adds an entry to the alert log
  * @param {Function} clearModeAlerts  - removes alerts for a given mode
+ * @param {Function} toast            - optional user notification helper
  */
-export function useDisasterMode({ setGraph, clearPath, addAlert, clearModeAlerts }) {
+export function useDisasterMode({ setGraph, clearPath, addAlert, clearModeAlerts, toast }) {
   const [floodActive, setFloodActive] = useState(false);
 
   const handleTriggerFlood = async () => {
@@ -22,11 +23,7 @@ export function useDisasterMode({ setGraph, clearPath, addAlert, clearModeAlerts
       .slice(0, Math.floor(Math.random() * 3) + 2);
 
     setFloodActive(true);
-    setGraph((prev) => {
-      const next = cloneGraph(prev);
-      triggerFlood(next, zones, []);
-      return next;
-    });
+    setGraph((prev) => triggerFlood(prev, zones));
     clearPath();
 
     addAlert({
@@ -44,13 +41,18 @@ export function useDisasterMode({ setGraph, clearPath, addAlert, clearModeAlerts
         body: JSON.stringify({
           mode:        "disaster",
           zone:        `Zones ${zones.join(", ")}`,
-          severity:    "critical",
+          severity:    "CRITICAL",
           load:        100,
           description: `Flood triggered — zones ${zones.join(", ")} blocked`,
         }),
       });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error ?? `Incident API returned ${response.status}`);
+      }
     } catch (err) {
       console.error("Failed to log incident:", err);
+      toast?.({ type: "error", message: "Flood incident could not be logged." });
     }
   };
 
@@ -61,9 +63,14 @@ export function useDisasterMode({ setGraph, clearPath, addAlert, clearModeAlerts
     clearModeAlerts("disaster");
 
     try {
-      await fetch("/api/incidents", { method: "DELETE" });
+      const response = await fetch("/api/incidents", { method: "DELETE" });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error ?? `Incident API returned ${response.status}`);
+      }
     } catch (err) {
       console.error("Failed to clear incidents:", err);
+      toast?.({ type: "error", message: "Incident log could not be cleared." });
     }
   };
 
