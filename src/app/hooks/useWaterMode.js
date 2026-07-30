@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { computeWaterNetwork, handlePipeBurst } from "@/modes/waterAlgorithm";
 
 // ── Static node/edge definitions for the water network ───────────────────────
@@ -34,14 +34,10 @@ const WATER_EDGES = [
 export function useWaterMode({ mode, addAlert, clearModeAlerts }) {
   const [burstActive,    setBurstActive]    = useState(false);
   const [brokenPipes,    setBrokenPipes]    = useState([]);       // ["Z6-Z7", ...]
-  const [networkResult,  setNetworkResult]  = useState(null);     // full algorithm output
+  const [networkResult,  setNetworkResult]  = useState(() =>
+    computeWaterNetwork(WATER_NODES, WATER_EDGES, 1.5)
+  );                                                              // full algorithm output
   const [edges,          setEdges]          = useState(WATER_EDGES);
-
-  // ── Run normal MST on mount ───────────────────────────────────────────────
-  useEffect(() => {
-    const result = computeWaterNetwork(WATER_NODES, WATER_EDGES, 1.5);
-    setNetworkResult(result);
-  }, []);
 
   // ── Simulate a pipe burst on Z6-Z7 and Z7-TP ─────────────────────────────
   const handleSimulateBurst = useCallback(() => {

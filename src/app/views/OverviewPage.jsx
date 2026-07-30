@@ -23,7 +23,10 @@ export default function OverviewPage({
 }) {
   const { card, bdr, inputBg, sub, txt, fontBody, fontMono, dark } = theme;
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    const frameId = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(frameId);
+  }, []);
 
   // Animated counters
   const animatedLoad     = useCountUp(mounted ? Math.round(avgLoad) : 0);

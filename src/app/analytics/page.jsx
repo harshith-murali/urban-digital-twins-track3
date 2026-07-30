@@ -197,7 +197,7 @@ export default function AnalyticsRoute() {
         <div style={cardHeader}>
           <div>
             <div style={{ fontWeight: 600, fontSize: 13 }}>Algorithm performance log</div>
-            <div style={{ fontSize: 11, opacity: 0.45, marginTop: 2 }}>Last 8 Dijkstra's and MST runs</div>
+            <div style={{ fontSize: 11, opacity: 0.45, marginTop: 2 }}>{"Last 8 Dijkstra's and MST runs"}</div>
           </div>
           <button
             style={{

@@ -1,6 +1,5 @@
 "use client";
 import { createContext, useContext, useState, useEffect } from "react";
-import { useAuth } from "@clerk/nextjs";
 
 // Plan hierarchy — index = power level
 export const PLAN_ORDER = ["free", "starter", "city", "enterprise"];
@@ -43,26 +42,24 @@ export function planMeetsRequirement(plan, minPlan) {
 
 const SubscriptionContext = createContext(null);
 
-export function SubscriptionProvider({ children }) {
-  const [plan, setPlanState] = useState("free");
-  const { isSignedIn } = useAuth();
-
-  // Rehydrate from localStorage on mount (only if signed in)
-  useEffect(() => {
+export function SubscriptionProvider({ children, isSignedIn }) {
+  const [plan, setPlanState] = useState(() => {
+    if (typeof window === "undefined") return "free";
     try {
       const stored = localStorage.getItem("urbantwin_plan");
-      if (stored && PLAN_ORDER.includes(stored)) setPlanState(stored);
-    } catch {}
-  }, []);
-
-  // Reset to free when user signs out
+      return stored && PLAN_ORDER.includes(stored) ? stored : "free";
+    } catch {
+      return "free";
+    }
+  });
+  // Remove persisted state on sign-out; the exposed plan falls back to free.
   useEffect(() => {
     if (isSignedIn === false) {
-      // User is signed out — clear their plan
-      setPlanState("free");
       try { localStorage.removeItem("urbantwin_plan"); } catch {}
     }
   }, [isSignedIn]);
+
+  const effectivePlan = isSignedIn === false ? "free" : plan;
 
   const setPlan = (newPlan) => {
     const normalised = newPlan.toLowerCase();
@@ -77,7 +74,7 @@ export function SubscriptionProvider({ children }) {
   };
 
   return (
-    <SubscriptionContext.Provider value={{ plan, setPlan, resetPlan, meta: PLAN_META[plan] }}>
+    <SubscriptionContext.Provider value={{ plan: effectivePlan, setPlan, resetPlan, meta: PLAN_META[effectivePlan] }}>
       {children}
     </SubscriptionContext.Provider>
   );

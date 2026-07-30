@@ -108,6 +108,7 @@ export function useRouting(graph, currentMode) {
 
   return {
     start, end, path, pathError, routeHistory,
+    setPathError,
     handleNodeClick, runAutoRoute, clearPath,
   };
 }

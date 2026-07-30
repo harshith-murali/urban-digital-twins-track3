@@ -5,8 +5,12 @@ export const metadata = { title: "UrbanTwins" };
 
 export default function RootLayout({ children }) {
   return (
-    <Providers>
-      <ClientLayout>{children}</ClientLayout>
-    </Providers>
+    <html lang="en">
+      <body>
+        <Providers>
+          <ClientLayout>{children}</ClientLayout>
+        </Providers>
+      </body>
+    </html>
   );
 }

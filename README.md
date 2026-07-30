@@ -76,7 +76,11 @@ A real-time smart city digital twin dashboard built with Next.js. Monitor traffi
 ```
 src/
 ├── app/
-│   ├── page.js                  # Main dashboard
+│   ├── page.js                  # Redirects to overview
+│   ├── providers.jsx            # Clerk, subscription, and shared-state providers
+│   ├── ClientLayout.js          # Dashboard shell that consumes shared state
+│   ├── context/
+│   │   └── SharedStateContext.js # Single source for graph, mode, theme, routing, alerts, simulations
 │   └── api/
 │       ├── ai-advice/
 │       │   └── route.js         # Streaming AI recommendations
@@ -89,7 +93,7 @@ src/
 ├── lib/
 │   └── mongodb.js               # MongoDB client singleton
 └── modes/
-    └── traffic.js               # Dijkstra's algorithm (traffic + disaster)
+    └── disaster.js              # Flood-aware Dijkstra and graph blocking helpers
 ```
 
 ---
@@ -111,6 +115,7 @@ Create a `.env.local` file in the project root:
 ```env
 # MongoDB Atlas connection string
 MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
+MONGODB_DB=urbantwins
 
 # Clerk authentication
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_...
@@ -132,16 +137,21 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Key Files Explained
 
-### `src/modes/traffic.js` — Dijkstra's Algorithm
+### `src/modes/disaster.js` — Dijkstra's Algorithm
 Computes the shortest path between two city nodes. Blocked nodes (flooded zones) and blocked edges (flooded roads) are excluded from the graph **before** pathfinding begins. All edges are treated as bidirectional so paths work regardless of the direction stored in `cityGraph.js`.
+
+### `src/app/context/SharedStateContext.js` — Shared Simulation State
+Owns the live city graph, URL-derived mode, theme state, routing hooks, alerts, and disaster/energy/water simulation slices. `ClientLayout` consumes this context instead of recreating timers or graph state.
 
 ### `src/components/MapView.jsx` — Map Rendering
 `MapContainer` is mounted **once** and never remounted. Individual `CircleMarker` components use a composite `key` that encodes `isBlocked`, load bucket, and path membership — forcing Leaflet to recreate markers whenever their visual state changes, since Leaflet doesn't watch React props for style updates after initial mount.
 
 ### `src/app/api/incidents/route.js` — Incident API
 - `GET` — returns the last 20 incidents sorted by timestamp
-- `POST` — saves a new incident (called automatically on flood trigger)
+- `POST` — validates and saves a new incident (called automatically on flood trigger)
 - `DELETE` — clears all incidents (called on city reset)
+- Uses `MONGODB_URI` when configured, otherwise falls back to an in-memory development store
+- Valid severities are `INFO`, `WARNING`, and `CRITICAL`
 
 ### `src/lib/mongodb.js` — MongoDB Singleton
 Reuses a single `MongoClient` across hot reloads in development using a global variable, preventing connection pool exhaustion.

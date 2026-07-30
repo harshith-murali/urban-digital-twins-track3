@@ -39,7 +39,7 @@ export function useEnergyMode({ mode, setGraph, clearPath, addAlert, clearModeAl
     setStationLoads((l) => ({ ...l, SD: 76, SE: 82, SF: 61 }));
     setGraph((prev) => {
       const next = cloneGraph(prev);
-      const node = next.nodes.find((n) => n.id === "A");
+      const node = next.nodes.find((n) => n.id === "N1");
       if (node) node.isBlocked = true;
       return next;
     });

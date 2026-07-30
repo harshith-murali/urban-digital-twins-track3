@@ -1,24 +1,34 @@
 "use client";
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { cloneGraph } from "@/lib/graphUtils";
 import { cityGraph } from "@/data/cityGraph";
 import { MODES } from "@/app/constants/modes";
+import { buildTheme } from "@/lib/theme";
 import { useAlerts } from "@/app/hooks/useAlerts";
 import { useRouting } from "@/app/hooks/useRouting";
 import { useEnergyMode } from "@/app/hooks/useEnergyMode";
 import { useWaterMode } from "@/app/hooks/useWaterMode";
 import { useDisasterMode } from "@/app/hooks/useDisasterMode";
+import { useToast } from "@/components/Toast";
 
 export const SharedStateContext = createContext(null);
 export const useSharedState = () => useContext(SharedStateContext);
 
 export function SharedStateProvider({ children }) {
-  const [mode, setMode]   = useState("traffic");
-  const [graph, setGraph] = useState(cloneGraph(cityGraph));
-  const [dark,  setDark]  = useState(true);
+  const pathname = usePathname();
+  const router = useRouter();
 
+  const page = pathname.replace("/", "") || "overview";
+  const mode = ["traffic", "energy", "water", "disaster"].includes(page) ? page : "traffic";
   const currentMode = MODES.find((m) => m.id === mode) ?? MODES[0];
-  const accent      = currentMode.accent;
+  const accent = currentMode.accent;
+
+  const [dark, setDark] = useState(false);
+  const [graph, setGraph] = useState(() => cloneGraph(cityGraph));
+  const [time, setTime] = useState("");
+  const theme = useMemo(() => buildTheme(dark), [dark]);
+  const { toasts, toast, dismiss } = useToast();
 
   // ── Core shared hooks ──────────────────────────────────────────────────────
   const { alerts, addAlert, clearModeAlerts } = useAlerts(graph, mode);
@@ -44,21 +54,59 @@ export function SharedStateProvider({ children }) {
     clearPath: routing.clearPath,
     addAlert,
     clearModeAlerts,
+    toast,
   });
 
-  // ── Reset graph + path whenever mode changes ───────────────────────────────
+  // ── Global UI effects ──────────────────────────────────────────────────────
   useEffect(() => {
-    setGraph(cloneGraph(cityGraph));
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap";
+    document.head.appendChild(link);
+    return () => document.head.removeChild(link);
+  }, []);
+
+  useEffect(() => {
+    const tick = () => setTime(new Date().toLocaleTimeString("en-GB"));
+    tick();
+    const timerId = setInterval(tick, 1000);
+    return () => clearInterval(timerId);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      setGraph((prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => ({
+          ...n,
+          load: Math.min(100, Math.max(10, n.load + (Math.random() * 10 - 5))),
+        })),
+      }));
+    }, 3000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  const switchMode = useCallback((newMode) => {
+    if (!["traffic", "energy", "water", "disaster"].includes(newMode)) return;
     routing.clearPath();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+    router.push(`/${newMode}`);
+  }, [router, routing]);
+
+  const setPage = useCallback((nextPage) => {
+    router.push(`/${nextPage}`);
+  }, [router]);
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const blockedCount  = graph.nodes.filter((n) => n.isBlocked).length;
   const avgLoad       = Math.round(
     graph.nodes.reduce((s, n) => s + (n.load ?? 0), 0) / (graph.nodes.length || 1)
   );
-  const criticalCount = alerts.filter((a) => a.load > 90).length;
+  const criticalCount = graph.nodes.filter((n) => n.load > 80).length;
+  const activeEdges = graph.edges.filter((e) => !e.isBlocked).length;
 
   // ── Live health data — defined after all hooks ─────────────────────────────
   const healthData = [
@@ -68,44 +116,25 @@ export function SharedStateProvider({ children }) {
     { label: "Disaster", val: disaster.avgRisk ?? 20,           color: "#E24B4A" },
   ];
 
-  // ── Theme tokens ───────────────────────────────────────────────────────────
-  const themeTokens = dark
-    ? {
-        dark:     true,
-        bg:       "#0D0F14",
-        card:     "#13161E",
-        bdr:      "#1F2433",
-        inputBg:  "#1A1E2A",
-        txt:      "#E8EAF0",
-        sub:      "#6B7280",
-        fontBody: "'Inter', sans-serif",
-        fontMono: "'JetBrains Mono', monospace",
-      }
-    : {
-        dark:     false,
-        bg:       "#F4F6FA",
-        card:     "#FFFFFF",
-        bdr:      "#E2E6EF",
-        inputBg:  "#F0F2F8",
-        txt:      "#0F1117",
-        sub:      "#6B7280",
-        fontBody: "'Inter', sans-serif",
-        fontMono: "'JetBrains Mono', monospace",
-      };
-
   const value = {
     // mode
-    mode, setMode,
+    mode,
+    setMode: switchMode,
     currentMode,
     accent,
+    page,
+    setPage,
 
     // graph
     graph, setGraph,
 
     // theme
-    theme: themeTokens,
+    theme,
     darkMode: dark,
+    dark,
+    setDark,
     toggleDark: () => setDark((d) => !d),
+    time,
 
     // alerts
     alerts,
@@ -116,6 +145,7 @@ export function SharedStateProvider({ children }) {
     // derived
     avgLoad,
     blockedCount,
+    activeEdges,
     healthData,
 
     // slices
@@ -123,6 +153,11 @@ export function SharedStateProvider({ children }) {
     energy,
     water,
     disaster,
+
+    // notifications
+    toasts,
+    toast,
+    dismiss,
   };
 
   return (
